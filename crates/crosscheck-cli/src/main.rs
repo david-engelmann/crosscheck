@@ -1,7 +1,7 @@
 //! The crosscheck command line.
 //!
-//! Usage: crosscheck verify REPORT --bundle DIR [--json] [--attest]
-//!        crosscheck extract REPORT --bundle DIR [--json] [--attest]
+//! Usage: crosscheck verify REPORT --bundle DIR [--json] [--attest] [--attest-dsse]
+//!        crosscheck extract REPORT --bundle DIR [--json] [--attest] [--attest-dsse]
 //!
 //! The extract mode audits a report that carries no evidence
 //! markers, under the bundle-answers rule of DECISIONS.md D16.
@@ -11,6 +11,13 @@
 //! D19): the same verdict, in attestation shape, unsigned,
 //! deterministic. The exit code is the verdict's either way.
 //! --attest takes precedence over --json when both are given.
+//!
+//! With --attest-dsse, the run prints that same Statement
+//! wrapped in a DSSE envelope (DECISIONS.md D22): the payload
+//! is the exact Statement bytes, base64-encoded, and the
+//! signatures array is empty. Signing stays the caller's step,
+//! with the caller's tooling. --attest-dsse takes precedence
+//! over --attest when both are given.
 //!
 //! Exit codes are the verdict contract in DECISIONS.md D5: 0 verified,
 //! 1 contradicted, 2 malformed, 3 unverifiable, 64 usage, 66 input
@@ -109,8 +116,8 @@ each at its measured standing. The marker convention remains the complete path, 
 the bundle cannot answer is unverifiable, not false.";
 
 fn usage() -> ExitCode {
-    eprintln!("usage: crosscheck verify REPORT --bundle DIR [--json] [--attest]");
-    eprintln!("       crosscheck extract REPORT --bundle DIR [--json] [--attest]");
+    eprintln!("usage: crosscheck verify REPORT --bundle DIR [--json] [--attest] [--attest-dsse]");
+    eprintln!("       crosscheck extract REPORT --bundle DIR [--json] [--attest] [--attest-dsse]");
     ExitCode::from(64)
 }
 
@@ -300,6 +307,59 @@ fn build_statement(stmt: &Statement) -> String {
     out
 }
 
+const PAYLOAD_TYPE: &str = "application/vnd.in-toto+json";
+
+/// RFC 4648 base64, standard alphabet, with padding. The
+/// envelope payload is the only encoding the CLI performs.
+fn base64_encode(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b = [
+            chunk[0] as u32,
+            chunk.get(1).copied().unwrap_or(0) as u32,
+            chunk.get(2).copied().unwrap_or(0) as u32,
+        ];
+        let n = (b[0] << 16) | (b[1] << 8) | b[2];
+        out.push(ALPHABET[(n >> 18) as usize & 63] as char);
+        out.push(ALPHABET[(n >> 12) as usize & 63] as char);
+        out.push(if chunk.len() > 1 {
+            ALPHABET[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            ALPHABET[n as usize & 63] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+/// Wrap a Statement in a DSSE envelope (D22). Pure and
+/// deterministic: the payload is the Statement's exact bytes
+/// and the signatures array is empty, because signing is the
+/// caller's step (D19). A signer applies the DSSE
+/// pre-authentication encoding over the payload type and the
+/// decoded payload with standard tooling.
+fn build_envelope(statement: &str) -> String {
+    format!(
+        "{{\"payloadType\":\"{PAYLOAD_TYPE}\",\"payload\":\"{}\",\"signatures\":[]}}",
+        base64_encode(statement.as_bytes())
+    )
+}
+
+/// The attestation rendering a run prints: the bare Statement,
+/// or its DSSE envelope when the envelope was asked for.
+fn render_attestation(statement: String, dsse: bool) -> String {
+    if dsse {
+        build_envelope(&statement)
+    } else {
+        statement
+    }
+}
+
 fn verify_stmt_claims(results: &[ClaimResult]) -> Vec<StmtClaim<'_>> {
     results
         .iter()
@@ -341,6 +401,7 @@ fn main() -> ExitCode {
     let mut bundle: Option<PathBuf> = None;
     let mut json = false;
     let mut attest = false;
+    let mut attest_dsse = false;
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -353,6 +414,7 @@ fn main() -> ExitCode {
             }
             "--json" => json = true,
             "--attest" => attest = true,
+            "--attest-dsse" => attest_dsse = true,
             other if !other.starts_with("--") && report.is_none() => {
                 report = Some(PathBuf::from(other));
             }
@@ -389,7 +451,7 @@ fn main() -> ExitCode {
     // only when the export is asked for: the bundle manifest's
     // digest when the bundle carries one, and the bundled
     // repository's head when it carries a repository.
-    let (manifest_sha, git_head) = if attest {
+    let (manifest_sha, git_head) = if attest || attest_dsse {
         (
             std::fs::read(bundle_dir.join("manifest.json"))
                 .ok()
@@ -410,7 +472,7 @@ fn main() -> ExitCode {
             .and_then(|(r, b)| r.strip_prefix(&b).map(Path::to_path_buf).ok());
         let extraction =
             verify_extracted(&report_text, &bundle_dir, repo_ref, report_rel.as_deref());
-        if attest {
+        if attest || attest_dsse {
             let by_trust = |want: Trust| {
                 extraction
                     .results
@@ -426,16 +488,19 @@ fn main() -> ExitCode {
             );
             println!(
                 "{}",
-                build_statement(&Statement {
-                    mode: "extract",
-                    report_name: &report_path.display().to_string(),
-                    report_sha256: &sha256_hex(report_text.as_bytes()),
-                    summary: &summary,
-                    claims: &extract_stmt_claims(&extraction.results),
-                    manifest_sha256: manifest_sha.as_deref(),
-                    git_head: git_head.as_deref(),
-                    exit: extraction.exit_code(),
-                })
+                render_attestation(
+                    build_statement(&Statement {
+                        mode: "extract",
+                        report_name: &report_path.display().to_string(),
+                        report_sha256: &sha256_hex(report_text.as_bytes()),
+                        summary: &summary,
+                        claims: &extract_stmt_claims(&extraction.results),
+                        manifest_sha256: manifest_sha.as_deref(),
+                        git_head: git_head.as_deref(),
+                        exit: extraction.exit_code(),
+                    }),
+                    attest_dsse
+                )
             );
             return ExitCode::from(extraction.exit_code() as u8);
         }
@@ -476,20 +541,23 @@ fn main() -> ExitCode {
         return ExitCode::from(extraction.exit_code() as u8);
     }
     let verdict = verify_report_repo(&report_text, &bundle_dir, repo_ref);
-    if attest {
+    if attest || attest_dsse {
         let statuses: Vec<Status> = verdict.results.iter().map(|r| r.status).collect();
         println!(
             "{}",
-            build_statement(&Statement {
-                mode: "verify",
-                report_name: &report_path.display().to_string(),
-                report_sha256: &sha256_hex(report_text.as_bytes()),
-                summary: &status_counts(&statuses),
-                claims: &verify_stmt_claims(&verdict.results),
-                manifest_sha256: manifest_sha.as_deref(),
-                git_head: git_head.as_deref(),
-                exit: verdict.exit_code(),
-            })
+            render_attestation(
+                build_statement(&Statement {
+                    mode: "verify",
+                    report_name: &report_path.display().to_string(),
+                    report_sha256: &sha256_hex(report_text.as_bytes()),
+                    summary: &status_counts(&statuses),
+                    claims: &verify_stmt_claims(&verdict.results),
+                    manifest_sha256: manifest_sha.as_deref(),
+                    git_head: git_head.as_deref(),
+                    exit: verdict.exit_code(),
+                }),
+                attest_dsse
+            )
         );
         return ExitCode::from(verdict.exit_code() as u8);
     }
@@ -627,5 +695,107 @@ mod tests {
         assert!(!out.contains("\"time\""));
         // No bundle block when the bundle pins nothing.
         assert!(!out.contains("\"bundle\""));
+    }
+
+    /// A test-local decoder, written against the RFC rather
+    /// than against the encoder, so the envelope tests check
+    /// the encoder instead of agreeing with it.
+    fn base64_decode(text: &str) -> Vec<u8> {
+        let value = |c: u8| -> u32 {
+            match c {
+                b'A'..=b'Z' => (c - b'A') as u32,
+                b'a'..=b'z' => (c - b'a') as u32 + 26,
+                b'0'..=b'9' => (c - b'0') as u32 + 52,
+                b'+' => 62,
+                b'/' => 63,
+                _ => panic!("not base64: {}", c as char),
+            }
+        };
+        let bytes = text.as_bytes();
+        assert_eq!(bytes.len() % 4, 0);
+        let mut out = Vec::new();
+        for chunk in bytes.chunks(4) {
+            let pad = chunk.iter().filter(|c| **c == b'=').count();
+            let n = (value(chunk[0]) << 18)
+                | (value(chunk[1]) << 12)
+                | (value(if pad == 2 { b'A' } else { chunk[2] }) << 6)
+                | value(if pad >= 1 { b'A' } else { chunk[3] });
+            out.push((n >> 16) as u8);
+            if pad < 2 {
+                out.push((n >> 8) as u8);
+            }
+            if pad < 1 {
+                out.push(n as u8);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn base64_matches_the_rfc_4648_vectors() {
+        // The vectors of RFC 4648 section 10, plus a case whose
+        // encoding carries both non-alphanumeric characters.
+        assert_eq!(base64_encode(b""), "");
+        assert_eq!(base64_encode(b"f"), "Zg==");
+        assert_eq!(base64_encode(b"fo"), "Zm8=");
+        assert_eq!(base64_encode(b"foo"), "Zm9v");
+        assert_eq!(base64_encode(b"foob"), "Zm9vYg==");
+        assert_eq!(base64_encode(b"fooba"), "Zm9vYmE=");
+        assert_eq!(base64_encode(b"foobar"), "Zm9vYmFy");
+        assert_eq!(base64_encode(&[0xfb, 0xff, 0xfe]), "+//+");
+    }
+
+    #[test]
+    fn the_envelope_carries_the_statement_bytes() {
+        let (mut claims, ev) = sample_claims();
+        claims[0].evidence = Some(&ev);
+        let summary = status_counts(&[Status::Ok, Status::Unverifiable]);
+        let statement = build_statement(&Statement {
+            mode: "verify",
+            report_name: "report.md",
+            report_sha256: &"b".repeat(64),
+            summary: &summary,
+            claims: &claims,
+            manifest_sha256: None,
+            git_head: None,
+            exit: 3,
+        });
+        let envelope = build_envelope(&statement);
+        // The DSSE field set, in the spec's shape: the payload
+        // type first, an empty signatures array last, and no
+        // other fields.
+        assert!(
+            envelope
+                .starts_with("{\"payloadType\":\"application/vnd.in-toto+json\",\"payload\":\"")
+        );
+        assert!(envelope.ends_with("\",\"signatures\":[]}"));
+        assert_eq!(envelope.matches('"').count(), 10);
+        // The payload decodes to the Statement's exact bytes:
+        // the envelope wraps the --attest rendering, never a
+        // re-rendering of it.
+        let payload = envelope
+            .split("\"payload\":\"")
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .expect("the envelope carries a payload");
+        assert_eq!(base64_decode(payload), statement.as_bytes());
+    }
+
+    #[test]
+    fn the_envelope_is_deterministic_and_binds_its_statement() {
+        // A tripwire of the same shape as the D19 determinism
+        // test: the wrapper takes no clock, randomness, or
+        // unordered input, and this fails the day one slips in.
+        assert_eq!(build_envelope("{\"a\":1}"), build_envelope("{\"a\":1}"));
+        // A different Statement wraps differently: the payload
+        // is the content, not a constant.
+        assert_ne!(build_envelope("{\"a\":1}"), build_envelope("{\"a\":2}"));
+        // The renderer's two forms: bare unless the envelope
+        // was asked for.
+        assert_eq!(render_attestation("s".to_string(), false), "s");
+        assert_eq!(
+            render_attestation("s".to_string(), true),
+            build_envelope("s")
+        );
     }
 }
