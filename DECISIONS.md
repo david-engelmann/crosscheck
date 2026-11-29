@@ -453,3 +453,50 @@ extractions was not met (69, after the addition rule
 exhausted the reserves) and that Main ruled adjudication
 as frozen with the 1-in-69 resolution disclosed in the
 results note.
+
+## D22. The DSSE envelope export (2026-11-29)
+
+Built under the standards census charge of 2026-11-29
+(census items 39 and 41, rank 4), which moved the shared
+design note's envelope half from design to build. D19
+rendered the Statement; this entry wraps it.
+
+- Either mode takes --attest-dsse beside --attest. The
+  run then prints a DSSE envelope instead of the bare
+  Statement; the exit code is the verdict's either way,
+  and every other output is untouched. Precedence:
+  --attest-dsse over --attest over --json.
+- The envelope carries exactly three fields:
+  payloadType, payload, signatures. The payload type is
+  application/vnd.in-toto+json. The payload is the exact
+  Statement bytes --attest renders for the same run,
+  encoded as RFC 4648 base64 with padding; the envelope
+  wraps the rendering, it never re-renders it.
+  CLI tests prove the payload decodes to the Statement
+  bytes, against a decoder written from the RFC.
+- The signatures array is empty. D19's ruling stands:
+  signing is the caller's step, with the caller's keys or
+  Sigstore identity and standard tooling, which applies
+  the DSSE pre-authentication encoding over the payload
+  type and the decoded payload. The envelope is a pure
+  function of the verdict, byte-identical across runs,
+  like the Statement it carries.
+- The envelope shape is the shared half of the design
+  note's kinship: the same three fields, payload type,
+  encoding, and empty-signatures discipline were
+  coordinated with the perishables seat before this
+  build staged. The predicates differ, as the note
+  records, because the verdicts differ.
+- The predicate type is unchanged. It is an identifier,
+  not a location: the repository's rename to paperproof
+  does not move it, and a changed predicate shape would
+  be a new version of the type, not a renamed one.
+- No SLSA-style level claim is carried. A verdict is not
+  build provenance and this tool grades no production
+  process; the census's rank 15 question is recorded as
+  answered in docs/ATTESTATION-EXPORT.md, no build.
+- The census charge's OKF x-extension carriage is not
+  part of this build. Paperproof's verdicts travel as
+  CLI output and no OKF bundle carries them; where a
+  bundle is the carrier is the perishables side of the
+  shared charge.

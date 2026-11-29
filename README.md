@@ -47,7 +47,10 @@ what the evidence said.
 Adding --attest to either mode prints the verdict as an in-toto
 Statement instead. The statement is unsigned and reproducible byte
 for byte from the same report and bundle, ready for the caller to
-wrap and sign with their own tooling.
+wrap and sign with their own tooling. Adding --attest-dsse prints
+the same statement already wrapped in a DSSE envelope with an
+empty signatures array, for callers who would rather sign than
+wrap.
 
 ## The verdict viewer
 
@@ -83,10 +86,11 @@ an issue tracker and found the bare form clean in the other
 kinds of report and wrong throughout that one. Sizes and quotes
 measured too far above the bar and are not extracted.
 
-Verdicts export as in-toto Statements under --attest, with the
-records behind a verdict pinned by their own digests inside the
-statement. The decision record stands in DECISIONS.md and the
-measurement record in the docs directory.
+Verdicts export as in-toto Statements under --attest, and as
+DSSE envelopes under --attest-dsse, with the records behind a
+verdict pinned by their own digests inside the statement. The
+decision record stands in DECISIONS.md and the measurement
+record in the docs directory.
 
 ## License
 

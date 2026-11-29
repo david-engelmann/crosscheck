@@ -1,8 +1,12 @@
 # Design note: verdict export in attestation shape
 
-Status: design note only, written 2026-11-23 under the
-applicability audit charge of the same date. No build is
-charged by this note. Main reviews it before any build.
+Status: written 2026-11-23 as a design note under the
+applicability audit charge of the same date, and built
+since: the export the same day (DECISIONS.md D19) and the
+envelope half on 2026-11-29 (D22). The sentences below are
+the note's log, kept in the order they were written. No
+build was charged by this note itself. Main reviews it
+before any build.
 Reviewed and accepted by Main on 2026-11-23, with the open
 choice ruled as proposed in the section below (no wall-clock
 timestamp in the predicate; signing stays the caller's
@@ -13,6 +17,9 @@ D19 records, once both preconditions stood met. Amended the
 same day on Main's ruling: the subject digest is computed
 from the report bytes, as the statement section now reads;
 the original wording read it from the bundle manifest.
+The envelope half was built 2026-11-29 as DECISIONS.md
+D22 records, under the standards census charge of the
+same day (census items 39 and 41).
 
 ## The idea
 
@@ -40,6 +47,11 @@ The predicate type is ours, versioned, and
 hosted where we control it:
 
 `https://github.com/david-engelmann/crosscheck/attestation/verdict/v1`
+
+The type is an identifier, not a location: it keeps its
+form across the repository's rename to paperproof, and a
+changed predicate shape would be a new version of the
+type, not a renamed one (DECISIONS.md D22).
 
 The predicate body carries the verdict:
 
@@ -81,8 +93,12 @@ the values read from them.
 
 Wrapping is the standard DSSE shape, with payload type
 `application/vnd.in-toto+json` and the statement carried as
-the base64 payload. Crosscheck emits the unsigned statement.
-Signing is the caller's step, with the caller's keys or
+the base64 payload. Crosscheck emits the unsigned statement
+on --attest. Built 2026-11-29 as DECISIONS.md D22 records,
+it also emits the envelope itself on --attest-dsse: exactly
+the three DSSE fields, the payload holding the exact
+Statement bytes --attest renders for the same run, and the signatures array
+empty. Signing is the caller's step, with the caller's keys or
 Sigstore identity, using standard tooling. Key management
 belongs to the auditor, not to this tool, and a signature
 crosscheck cannot make is not one it should fake. A consumer
@@ -91,6 +107,21 @@ tooling, then reads the verdict from the predicate. The exit
 code's meaning stays crosscheck's own; verifiers of the
 envelope learn that the verdict was made and by whom, and
 the predicate tells them what it was.
+
+## The SLSA level question, recorded
+
+The standards census of 2026-11-29 asked whether the
+verdict exports should carry an SLSA-style level claim.
+They should not, and none does. SLSA levels grade how a
+build was produced; a crosscheck verdict is a check of a
+report against evidence, produced by running the tool,
+and it asserts nothing about a production process a level
+could grade. The predicate already carries what a reader
+needs instead: the tool and its version, the mode, the
+exit code, and the evidence pins the verdict rested on.
+The levels language stays read-only awareness for this
+tool, recorded here as the census charged, with no build
+behind it.
 
 ## One choice, stated for review
 
@@ -129,7 +160,7 @@ are stored sets of claims about executed behavior, kept
 beside the thing they describe and checkable by running
 them. A crosscheck verdict predicate is the same shape at
 report scale: claims that were executed against evidence,
-with the outcome recorded. If the export is ever built,
-those ground-truth sets are the precedent for what a
-predicate about executed claims looks like at platform
-scale, and this paragraph is the kinship noted, as charged.
+with the outcome recorded. Those ground-truth sets are
+the precedent for what a predicate about executed claims
+looks like at platform scale, and this paragraph is the
+kinship noted, as charged.
