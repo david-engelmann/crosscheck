@@ -1,10 +1,58 @@
 # crosscheck
 
-Crosscheck is a deterministic verifier for agent work reports. An
-agent finishes a job and hands over a report full of claims. This
+Crosscheck reads the claims out of an agent's work report and recomputes each one from the evidence bundle the report cites, failing the run on any claim it cannot verify.
+
+[![CI](https://github.com/david-engelmann/paperproof/actions/workflows/ci.yml/badge.svg)](https://github.com/david-engelmann/paperproof/actions/workflows/ci.yml)
+
+An agent finishes a job and hands over a report full of claims. This
 file says so. That count is 397. That pull request merged at this
-head. Crosscheck checks those claims against the evidence the
-report cites and fails on any claim it cannot verify.
+head. Crosscheck checks those claims against the evidence the report
+cites. It runs no command the report names, uses no model and no
+network, and the same report and the same bundle always produce the
+same verdict.
+
+## Run it in 30 seconds
+
+The repository ships a small synthetic report and its evidence bundle
+under examples/quickstart. Build the workspace and verify the report.
+
+```console
+$ cargo build
+$ ./target/debug/crosscheck verify examples/quickstart/report.md --bundle examples/quickstart/bundle
+line 5: OK exists
+line 6: OK span found verbatim
+line 7: OK count 3
+line 8: OK sha256 matches
+claims checked: 4, not verified: 0, exit 0
+Note: crosscheck proves that cited spans exist, hashes match, counts recompute, and cited commits resolve. It does not prove a span supports the sentence it is attached to.
+```
+
+The second report in the same directory differs by one line. It claims
+the checklist has four steps, and the file holds three.
+
+```console
+$ ./target/debug/crosscheck verify examples/quickstart/report-wrong.md --bundle examples/quickstart/bundle
+line 5: OK exists
+line 6: OK span found verbatim
+line 7: CONTRADICTED report says 4, recomputed 3
+line 8: OK sha256 matches
+claims checked: 4, not verified: 1, exit 1
+Note: crosscheck proves that cited spans exist, hashes match, counts recompute, and cited commits resolve. It does not prove a span supports the sentence it is attached to.
+```
+
+The build needs the Rust toolchain pinned in rust-toolchain.toml. The
+examples/quickstart/README.md file explains each claim line.
+
+## What it covers and what it does not
+
+| Crosscheck does | Crosscheck does not |
+| --- | --- |
+| Check that a quoted span exists word for word in the file it cites | Judge whether the span supports the sentence it is attached to |
+| Recompute stated hashes, sizes, and counts from the bundle | Run any command the report names |
+| Resolve cited commits, ancestry, and diff scope in the bundled repository | Fetch anything from the network or call a model |
+| Read pull request and CI state from records the bundle carries | Query a code host live |
+| Fail the run on any claim it cannot check, unless the report declared it unchecked | Pass a claim because its evidence is missing |
+| Print the verdict as an unsigned in-toto Statement or DSSE envelope | Sign the statement for you |
 
 ## What it does
 
@@ -21,10 +69,6 @@ ancestry or diff scope must hold in its history. Any claim that
 cannot be checked this way fails the run unless the report declared
 that claim unchecked itself, in which case the declaration is
 printed for the reader.
-
-Crosscheck runs no command the report names. It uses no model and
-no network. The same report and the same bundle always produce the
-same verdict.
 
 One limit is stated plainly. Crosscheck proves that a quoted span
 exists and that a number recomputes. It does not prove that a span
@@ -44,13 +88,21 @@ means at least one claim needs evidence the bundle does not carry.
 The printed output names every claim, what kind of claim it is, and
 what the evidence said.
 
-Adding --attest to either mode prints the verdict as an in-toto
-Statement instead. The statement is unsigned and reproducible byte
-for byte from the same report and bundle, ready for the caller to
-wrap and sign with their own tooling. Adding --attest-dsse prints
-the same statement already wrapped in a DSSE envelope with an
-empty signatures array, for callers who would rather sign than
-wrap.
+A claim in a marked report is a line that begins with `- CLAIM:` and
+ends with one evidence marker, such as `[evidence: exists PATH]`,
+`[evidence: quote "SPAN" in PATH]`, `[evidence: count "PATTERN" in PATH == N]`,
+or `[evidence: commit SHA]`. The full list of marker forms stands at
+the top of crates/crosscheck-core/src/lib.rs.
+
+The extract mode, `crosscheck extract report.md --bundle ./bundle`,
+audits reports that carry no markers. Adding --json to either mode
+prints the verdict as JSON. Adding --attest to either mode prints the
+verdict as an in-toto Statement instead. The statement is unsigned and
+reproducible byte for byte from the same report and bundle, ready for
+the caller to wrap and sign with their own tooling. Adding
+--attest-dsse prints the same statement already wrapped in a DSSE
+envelope with an empty signatures array, for callers who would rather
+sign than wrap.
 
 ## The verdict viewer
 
@@ -74,7 +126,7 @@ A second mode audits reports that carry no markers at all.
 Extraction finds the claims in unmarked prose and checks each one
 against whatever the bundle can answer, and a claim the bundle
 cannot answer is unverifiable. Extraction was measured before it
-was trusted, on four frozen corpora of real fleet reports with
+was trusted, on four frozen corpora of real agent reports with
 every extracted claim scored by hand against a two percent false
 positive bar. Explicit pull request references, short and full
 commit references, full content hashes, and run tallies measured
@@ -91,6 +143,22 @@ DSSE envelopes under --attest-dsse, with the records behind a
 verdict pinned by their own digests inside the statement. The
 decision record stands in DECISIONS.md and the measurement
 record in the docs directory.
+
+## Related tools
+
+These tools each cover one part of an agent run's record.
+
+| Tool | What it covers |
+| --- | --- |
+| [flighttape](https://github.com/david-engelmann/flighttape) | Records every agent run as one tape of events, tool calls, diffs, spend, timings, and outcome |
+| [badbatch](https://github.com/david-engelmann/badbatch) | Stamps the artifacts a run leaves behind and walks the stamp graph to list what a bad batch touched |
+| [secondtake](https://github.com/david-engelmann/secondtake) | Compares runs from before and after a setup change and proposes keep, tune, or revert |
+| [recognitio](https://github.com/david-engelmann/recognitio) | Pulls a pull request or commit range into one verified review packet |
+
+## Documentation
+
+The [docs index](docs/README.md) lists the invariants, the design
+records, and the extraction measurement records.
 
 ## License
 
