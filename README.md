@@ -14,10 +14,15 @@ same verdict.
 ## Run it in 30 seconds
 
 The repository ships a small synthetic report and its evidence bundle
-under examples/quickstart. Build the workspace and verify the report.
+under examples/quickstart. Build the workspace first.
+
+```sh
+cargo build
+```
+
+Then verify the report.
 
 ```console
-$ cargo build
 $ ./target/debug/crosscheck verify examples/quickstart/report.md --bundle examples/quickstart/bundle
 line 5: OK exists
 line 6: OK span found verbatim
