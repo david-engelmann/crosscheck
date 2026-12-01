@@ -10,6 +10,11 @@ The command line usage and a runnable example stand in the
 - [ATTESTATION-EXPORT.md](ATTESTATION-EXPORT.md) describes the verdict export as an in-toto Statement and as a DSSE envelope.
 - The decision record stands in [DECISIONS.md](../DECISIONS.md) at the repository root.
 
+## Examples and media
+
+- [examples/README.md](../examples/README.md) indexes the runnable examples, each with its captured output.
+- [media/quickstart.svg](media/quickstart.svg) is the terminal capture at the top of the repository README. [media/render_quickstart.py](media/render_quickstart.py) renders it from a real run of the quickstart, so rerunning the script after `cargo build` keeps the image true to the binary.
+
 ## Extraction design and measurement
 
 Extraction finds claims in reports that carry no evidence markers. Each

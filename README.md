@@ -11,6 +11,8 @@ cites. It runs no command the report names, uses no model and no
 network, and the same report and the same bundle always produce the
 same verdict.
 
+![crosscheck verifying the quickstart report, then the same report with one wrong count](docs/media/quickstart.svg)
+
 ## Run it in 30 seconds
 
 The repository ships a small synthetic report and its evidence bundle
@@ -47,6 +49,17 @@ Note: crosscheck proves that cited spans exist, hashes match, counts recompute, 
 
 The build needs the Rust toolchain pinned in rust-toolchain.toml. The
 examples/quickstart/README.md file explains each claim line.
+
+The [examples index](examples/README.md) runs the other claim kinds the
+same way. It covers test log tallies and host records, git claims over
+a bundled repository, the extract mode on a report with no markers, and
+the JSON and attestation output.
+
+To put the binary on your PATH instead, install it from the clone.
+
+```sh
+cargo install --path crates/crosscheck-cli
+```
 
 ## What it covers and what it does not
 
@@ -163,7 +176,8 @@ These tools each cover one part of an agent run's record.
 ## Documentation
 
 The [docs index](docs/README.md) lists the invariants, the design
-records, and the extraction measurement records.
+records, and the extraction measurement records. The
+[examples index](examples/README.md) lists every runnable example.
 
 ## License
 

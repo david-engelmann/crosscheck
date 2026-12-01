@@ -18,14 +18,30 @@ The four claims in report.md each ask for a different check.
 | 7 | `count "^- " in notes.txt == 3` | Lines starting with a dash and a space, counted again |
 | 8 | `sha256 notes.txt == 121cc6cb...` | The SHA-256 digest of the file on disk |
 
-From the repository root, after `cargo build`, run both reports.
+From the repository root, after `cargo build`, run the first report.
 
 ```console
 $ ./target/debug/crosscheck verify examples/quickstart/report.md --bundle examples/quickstart/bundle
-$ ./target/debug/crosscheck verify examples/quickstart/report-wrong.md --bundle examples/quickstart/bundle
+line 5: OK exists
+line 6: OK span found verbatim
+line 7: OK count 3
+line 8: OK sha256 matches
+claims checked: 4, not verified: 0, exit 0
+Note: crosscheck proves that cited spans exist, hashes match, counts recompute, and cited commits resolve. It does not prove a span supports the sentence it is attached to.
 ```
 
-The first exits 0 and the second exits 1, with line 7 printed as
-CONTRADICTED. The repository README shows the full output of both.
-Editing bundle/notes.txt changes the digest, so line 8 then comes out
-contradicted in both reports.
+Then run the report with the wrong count.
+
+```console
+$ ./target/debug/crosscheck verify examples/quickstart/report-wrong.md --bundle examples/quickstart/bundle
+line 5: OK exists
+line 6: OK span found verbatim
+line 7: CONTRADICTED report says 4, recomputed 3
+line 8: OK sha256 matches
+claims checked: 4, not verified: 1, exit 1
+Note: crosscheck proves that cited spans exist, hashes match, counts recompute, and cited commits resolve. It does not prove a span supports the sentence it is attached to.
+```
+
+The first exits 0 and the second exits 1, because line 7 is
+contradicted. Editing bundle/notes.txt changes the digest, so line 8
+then comes out contradicted in both reports.
