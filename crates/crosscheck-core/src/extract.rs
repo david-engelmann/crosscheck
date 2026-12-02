@@ -48,11 +48,17 @@ use crate::{
 /// Whether a class's extracted claims can move the exit code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Trust {
+    /// The class measured at or under the false positive bar. Its claims
+    /// count toward the exit code.
     Trusted,
+    /// The class measured above the bar. Its claims are printed but never
+    /// move the exit code on their own.
     Provisional,
 }
 
 impl Trust {
+    /// The lowercase word the command line prints, `trusted` or
+    /// `provisional`.
     pub fn label(self) -> &'static str {
         match self {
             Trust::Trusted => "trusted",
@@ -162,8 +168,12 @@ enum XKind {
 /// One extracted claim, before checking.
 #[derive(Debug, Clone)]
 pub struct Extracted {
+    /// One-based line number of the claim in the report.
     pub line: usize,
+    /// The claim class: `pr`, `commit`, `gitsha`, `hash256`, `tally`, or
+    /// `count`.
     pub class: &'static str,
+    /// The trust standing of that class.
     pub trust: Trust,
     /// The claim as the measured extractor states it (its
     /// dedupe identity within the line).
@@ -174,10 +184,15 @@ pub struct Extracted {
 /// The outcome for one extracted claim.
 #[derive(Debug, Clone)]
 pub struct ExtractedResult {
+    /// One-based line number of the claim in the report.
     pub line: usize,
+    /// The claim class, as on [`Extracted::class`].
     pub class: &'static str,
+    /// The trust standing of that class.
     pub trust: Trust,
+    /// How the claim came out against the bundle.
     pub status: Status,
+    /// A short human-readable reason that names the evidence matched.
     pub detail: String,
     /// The bundled record the verdict rested on, when the
     /// claim is a pull request reference and the record was
@@ -188,10 +203,12 @@ pub struct ExtractedResult {
 /// The outcome of an extraction-mode run.
 #[derive(Debug, Clone)]
 pub struct Extraction {
+    /// One result per extracted claim, in extraction order.
     pub results: Vec<ExtractedResult>,
 }
 
 impl Extraction {
+    /// The number of claims extracted from the report.
     pub fn claims_extracted(&self) -> usize {
         self.results.len()
     }
@@ -821,9 +838,20 @@ fn extract_line(
 /// pattern-pass order (hex runs in position order), as the
 /// measured extractor emitted them. The port is byte-oriented:
 /// where the measured extractor's patterns are Unicode-aware,
-/// the port reads ASCII, the alphabet of the fleet's reports
-/// (D18).
+/// the port reads ASCII, the alphabet of the reports it was
+/// measured on (D18).
 /// Pure: reads nothing, checks nothing.
+///
+/// ```
+/// use crosscheck_core::extract::{Trust, extract_claims};
+///
+/// let claims = extract_claims("PR #41 merged after 12 passed and 0 failed.\n");
+/// let classes: Vec<&str> = claims.iter().map(|c| c.class).collect();
+///
+/// assert!(classes.contains(&"pr"));
+/// assert!(classes.contains(&"tally"));
+/// assert!(claims.iter().all(|c| c.line == 1 && c.trust == Trust::Trusted));
+/// ```
 pub fn extract_claims(report: &str) -> Vec<Extracted> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
@@ -888,6 +916,27 @@ fn looks_like_text(bytes: &[u8]) -> bool {
 /// the bundle when the report file lives inside it; that file is
 /// excluded from evidence scans so a claim never verifies
 /// against the report itself (D18).
+///
+/// ```
+/// use crosscheck_core::Status;
+/// use crosscheck_core::extract::verify_extracted;
+///
+/// let bundle = std::env::temp_dir().join(format!("crosscheck-extract-doc-{}", std::process::id()));
+/// std::fs::create_dir_all(bundle.join("records")).unwrap();
+/// std::fs::write(
+///     bundle.join("records/pr-41.json"),
+///     r#"{"number": 41, "state": "closed", "merged": true}"#,
+/// )
+/// .unwrap();
+///
+/// let run = verify_extracted("PR #41 is merged. PR #43 is next.\n", &bundle, None, None);
+/// let statuses: Vec<Status> = run.results.iter().map(|r| r.status).collect();
+///
+/// assert_eq!(statuses, [Status::Ok, Status::Unverifiable]);
+/// assert_eq!(run.exit_code(), 3);
+///
+/// std::fs::remove_dir_all(&bundle).unwrap();
+/// ```
 pub fn verify_extracted(
     report: &str,
     bundle: &Path,
