@@ -1,0 +1,4 @@
+release checklist
+- tests pass
+- changelog updated
+- tag pushed

@@ -1,0 +1,7 @@
+$ cargo test --workspace
+running 12 tests
+test result: FAILED. 11 passed; 1 failed; 0 ignored
+$ cargo test --workspace
+running 12 tests
+test result: ok. 12 passed; 0 failed; 0 ignored
+gate finished with exit code 0
