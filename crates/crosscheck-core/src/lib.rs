@@ -40,6 +40,33 @@
 //! Nothing a report names is executed, and no network is used. See
 //! DECISIONS.md and docs/INVARIANTS.md in the repository for the
 //! contract this code implements.
+//!
+//! # Example
+//!
+//! Write a one-file bundle, then verify a report with one true claim
+//! and one false one.
+//!
+//! ```
+//! use crosscheck_core::{Status, verify_report};
+//!
+//! let bundle = std::env::temp_dir().join(format!("crosscheck-doc-{}", std::process::id()));
+//! std::fs::create_dir_all(&bundle).unwrap();
+//! std::fs::write(bundle.join("notes.txt"), "- build\n- test\n").unwrap();
+//!
+//! let report = "\
+//! - CLAIM: the notes exist [evidence: exists notes.txt]
+//! - CLAIM: the notes list three steps [evidence: count \"^- \" in notes.txt == 3]
+//! ";
+//! let verdict = verify_report(report, &bundle);
+//!
+//! assert_eq!(verdict.claims_checked(), 2);
+//! assert_eq!(verdict.results[0].status, Status::Ok);
+//! assert_eq!(verdict.results[1].status, Status::Contradicted);
+//! assert_eq!(verdict.results[1].detail, "report says 3, recomputed 2");
+//! assert_eq!(verdict.exit_code(), 1);
+//!
+//! std::fs::remove_dir_all(&bundle).unwrap();
+//! ```
 
 pub mod extract;
 pub mod sha256;
@@ -49,54 +76,102 @@ use std::path::{Component, Path, PathBuf};
 /// The mechanical check a claim asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Spec {
+    /// The cited file is present inside the bundle. `[evidence: exists PATH]`
     Exists {
+        /// Bundle-relative path of the cited file.
         path: String,
     },
+    /// The cited file is exactly this many bytes. `[evidence: size PATH == N]`
     Size {
+        /// Bundle-relative path of the cited file.
         path: String,
+        /// The size the report states, in bytes.
         want: u64,
     },
+    /// The SHA-256 of the cited file matches. `[evidence: sha256 PATH == HEX]`
     Sha256 {
+        /// Bundle-relative path of the cited file.
         path: String,
+        /// The digest the report states, as 64 lowercase hex characters.
         want: String,
     },
+    /// The span appears word for word in the cited file.
+    /// `[evidence: quote "SPAN" in PATH]`
     Quote {
+        /// The quoted text, without its surrounding quotes.
         span: String,
+        /// Bundle-relative path of the cited file.
         path: String,
     },
+    /// The number of lines in the cited file that contain the pattern.
+    /// `[evidence: count "PATTERN" in PATH == N]`
     Count {
+        /// A literal string. A leading `^` anchors it to the start of a line.
         pattern: String,
+        /// Bundle-relative path of the cited file.
         path: String,
+        /// The count the report states.
         want: u64,
     },
+    /// The identifier resolves to a commit in the bundled repository.
+    /// `[evidence: commit SHA]`
     Commit {
+        /// A commit identifier of 7 to 40 hex characters.
         sha: String,
     },
+    /// The first commit is an ancestor of the second. `[evidence: ancestor A of B]`
     Ancestor {
+        /// The claimed ancestor, 7 to 40 hex characters.
         anc: String,
+        /// The claimed descendant, 7 to 40 hex characters.
         desc: String,
     },
+    /// The diff between two commits touches exactly this many files.
+    /// `[evidence: diff A..B files == N]`
     DiffFiles {
+        /// The commit the diff starts from.
         a: String,
+        /// The commit the diff ends at.
         b: String,
+        /// The file count the report states.
         want: u64,
     },
+    /// The diff between two commits touches the given path.
+    /// `[evidence: diff A..B touches PATH]`
     DiffTouches {
+        /// The commit the diff starts from.
         a: String,
+        /// The commit the diff ends at.
         b: String,
+        /// A repository-relative path that may not leave the repository.
         path: String,
     },
+    /// The last tally of a run fact in the cited log equals the stated value.
+    /// `[evidence: run FACT in PATH == N]`
     RunFact {
+        /// Which tally the claim is about.
         fact: RunFact,
+        /// Bundle-relative path of the cited log.
         path: String,
+        /// The value the report states.
         want: u64,
     },
+    /// The bundled host record for a pull request shows it merged or open.
+    /// `[evidence: pr N state == merged]` or `== open`, read from
+    /// `records/pr-N.json`.
     PrState {
+        /// The pull request number.
         number: u64,
+        /// True for `merged`, false for `open`.
         want_merged: bool,
     },
+    /// The bundled CI record for a head commit shows the stated conclusion.
+    /// `[evidence: ci SHA state == success]` or `== failure`, read from
+    /// `records/ci-SHA.json`.
     CiState {
+        /// The head commit the run was for, 7 to 40 hex characters.
         sha: String,
+        /// Either `success` or `failure`.
         want: String,
     },
 }
@@ -104,9 +179,14 @@ pub enum Spec {
 /// One fact a run log can record, per DECISIONS.md D14.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RunFact {
+    /// A number followed by the word `passed`, as in `12 passed`.
     Passed,
+    /// A number followed by the word `failed`.
     Failed,
+    /// A number followed by the word `skipped`.
     Skipped,
+    /// `exit N` or `exited N`, optionally with the word `code` before the
+    /// number.
     Exit,
 }
 
@@ -126,8 +206,12 @@ impl RunFact {
 /// the bundle carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tri {
+    /// The fact holds in the bundled repository.
     Yes,
+    /// The fact does not hold.
     No,
+    /// The bundle cannot answer, for example because an identifier does not
+    /// resolve or there is no repository.
     Unknown,
 }
 
@@ -136,6 +220,41 @@ pub enum Tri {
 /// auditor's git against the bundled repository) is an adapter
 /// concern. Identifiers handed to an implementation have already
 /// been validated as hex of bounded length by the core.
+///
+/// An implementation can answer from any source. This one knows a
+/// single commit and no history.
+///
+/// ```
+/// use crosscheck_core::{RepoFacts, Status, Tri, verify_report_repo};
+///
+/// struct OneCommit;
+///
+/// impl RepoFacts for OneCommit {
+///     fn resolves_to_commit(&self, sha: &str) -> Tri {
+///         if "0d1b555197dae32f1a1eda65898765d72513792f".starts_with(sha) {
+///             Tri::Yes
+///         } else {
+///             Tri::No
+///         }
+///     }
+///     fn is_ancestor(&self, _anc: &str, _desc: &str) -> Tri {
+///         Tri::Unknown
+///     }
+///     fn diff_files(&self, _a: &str, _b: &str) -> Option<Vec<String>> {
+///         None
+///     }
+/// }
+///
+/// let report = "\
+/// - CLAIM: the budget commit exists [evidence: commit 0d1b555197da]
+/// - CLAIM: an older commit is in its history [evidence: ancestor c4d71fb82be3 of 0d1b555197da]
+/// ";
+/// let verdict = verify_report_repo(report, std::path::Path::new("."), Some(&OneCommit));
+///
+/// assert_eq!(verdict.results[0].status, Status::Ok);
+/// assert_eq!(verdict.results[1].status, Status::Unverifiable);
+/// assert_eq!(verdict.exit_code(), 3);
+/// ```
 pub trait RepoFacts {
     /// Does `sha` resolve to exactly one commit object?
     fn resolves_to_commit(&self, sha: &str) -> Tri;
@@ -151,13 +270,28 @@ pub trait RepoFacts {
 /// How one claim came out against the evidence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
+    /// The evidence confirms the claim.
     Ok,
+    /// The evidence disagrees with the claim.
     Contradicted,
+    /// The bundle does not carry the evidence the claim needs. This is never
+    /// treated as a pass.
     Unverifiable,
+    /// The claim line or its marker cannot be parsed, or a path leaves the
+    /// bundle.
     Malformed,
 }
 
 impl Status {
+    /// The uppercase word the command line prints for this status, such as
+    /// `OK` or `CONTRADICTED`.
+    ///
+    /// ```
+    /// use crosscheck_core::Status;
+    ///
+    /// assert_eq!(Status::Ok.label(), "OK");
+    /// assert_eq!(Status::Unverifiable.label(), "UNVERIFIABLE");
+    /// ```
     pub fn label(self) -> &'static str {
         match self {
             Status::Ok => "OK",
@@ -172,8 +306,11 @@ impl Status {
 /// attestation's evidence entry with its JSON type intact.
 #[derive(Debug, Clone, PartialEq)]
 pub enum EvidenceValue {
+    /// A JSON string.
     Text(String),
+    /// A JSON boolean.
     Bool(bool),
+    /// A JSON number, kept in its canonical printed form.
     Number(String),
 }
 
@@ -185,8 +322,11 @@ pub enum EvidenceValue {
 /// (docs/ATTESTATION-EXPORT.md).
 #[derive(Debug, Clone)]
 pub struct RecordEvidence {
+    /// Bundle-relative path of the record file.
     pub path: String,
+    /// SHA-256 of the record file's exact bytes, as lowercase hex.
     pub sha256: String,
+    /// The fields the verdict read, as key and value pairs.
     pub fields: Vec<(String, EvidenceValue)>,
 }
 
@@ -233,8 +373,11 @@ pub(crate) fn record_evidence(path: &str, bytes: &[u8], keys: &[&str]) -> Record
 /// The outcome for one claim line.
 #[derive(Debug, Clone)]
 pub struct ClaimResult {
+    /// One-based line number of the claim in the report.
     pub line: usize,
+    /// How the claim came out.
     pub status: Status,
+    /// A short human-readable reason, as the command line prints it.
     pub detail: String,
     /// The marker's spec text as written, for the attestation
     /// export; None when the claim carried no marker.
@@ -249,14 +392,20 @@ pub struct ClaimResult {
 /// unverifiable, then malformed.
 #[derive(Debug, Clone)]
 pub struct Verdict {
+    /// One result per claim line, in report order.
     pub results: Vec<ClaimResult>,
 }
 
 impl Verdict {
+    /// The number of claim lines checked.
     pub fn claims_checked(&self) -> usize {
         self.results.len()
     }
 
+    /// The process exit code for this verdict. 0 means every claim verified,
+    /// 1 means at least one is contradicted, 3 means at least one is
+    /// unverifiable, and 2 means at least one is malformed. When several
+    /// apply, the first in that order of precedence wins (1, then 3, then 2).
     pub fn exit_code(&self) -> i32 {
         if self
             .results

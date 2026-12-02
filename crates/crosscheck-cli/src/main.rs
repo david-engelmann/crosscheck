@@ -23,6 +23,20 @@
 //! 1 contradicted, 2 malformed, 3 unverifiable, 64 usage, 66 input
 //! unreadable.
 //!
+//! A first run, from the repository root after `cargo build`:
+//!
+//! ```text
+//! $ ./target/debug/crosscheck verify examples/quickstart/report.md --bundle examples/quickstart/bundle
+//! line 5: OK exists
+//! line 6: OK span found verbatim
+//! line 7: OK count 3
+//! line 8: OK sha256 matches
+//! claims checked: 4, not verified: 0, exit 0
+//! ```
+//!
+//! The examples directory in the repository holds one runnable
+//! example per claim kind, each with its captured output.
+//!
 //! Git claims are checked when the bundle carries a repository in
 //! its `repo` directory. The adapter below is the product's only
 //! process surface: it invokes the auditor's git with a fixed
