@@ -10,6 +10,13 @@ The command line usage and a runnable example stand in the
 - [ATTESTATION-EXPORT.md](ATTESTATION-EXPORT.md) describes the verdict export as an in-toto Statement and as a DSSE envelope.
 - The decision record stands in [DECISIONS.md](../DECISIONS.md) at the repository root.
 
+## Crate documentation
+
+The public types and functions of the core crate, and the command line
+helpers, are documented in rustdoc comments. From the repository root,
+`cargo doc --workspace --no-deps --open` builds that documentation and
+opens it.
+
 ## Examples and media
 
 - [examples/README.md](../examples/README.md) indexes the runnable examples, each with its captured output.
