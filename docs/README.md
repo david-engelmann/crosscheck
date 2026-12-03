@@ -2,7 +2,10 @@
 
 This directory holds the reference and the records behind crosscheck.
 The command line usage and a runnable example stand in the
-[repository README](../README.md).
+[repository README](../README.md). [BRIEF.md](BRIEF.md) is a short
+talking point that states the problem, why a second check matters
+now, how the tool works, and the results of running every committed
+example.
 
 ## Reference
 
